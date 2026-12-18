@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+
+{% block title %}{{ inv.title }}{% endblock %}
+
+{% block content %}
+{% set ai = inv.worst %}
+
+    {% if inv.archived %}
+    <a class="btn btn-secondary btn-sm back" href="{{ url_for('archive') }}">&larr; Back to Archive</a>
+    {% else %}
+    <a class="btn btn-secondary btn-sm back" href="{{ url_for('dashboard') }}">&larr; Back to Queue</a>
+    {% endif %}
+
+    <!-- ===== Header ===== -->
+    <div class="inv-header">
+        <p class="muted">
+            AI Investigation
+            {% if inv.archived %}<span class="badge archived">Archived</span>{% endif %}
+        </p>
+        <h1>{{ inv.title }}</h1>
+        <table class="facts">
+            <tr><th>Risk</th><td><span class="badge {{ inv.risk | lower }}">{{ inv.risk }}</span>
+                {% if inv.escalated %}<span class="muted"> escalated from {{ inv.ai_risk }} by correlation rule (successful login after failures)</span>{% endif %}</td></tr>
+            <tr><th>AI confidence</th><td>{{ (inv.confidence * 100) | round | int }}%</td></tr>
+            <tr><th>Status</th><td>{{ inv.status }}</td></tr>
+            <tr><th>Affected agent</th><td>{{ inv.agent }}{% if inv.agent_ip and inv.agent_ip != "unknown" %} ({{ inv.agent_ip }}){% endif %}</td></tr>
+            <tr><th>Source IP</th><td>{{ inv.source_ip }}{% if inv.source_ip == "unknown" %} <span class="muted">(local event — no attacker IP)</span>{% endif %}</td></tr>
+            <tr><th>MITRE ATT&amp;CK</th><td>{{ inv.mitre_labels | join(", ") if inv.mitre else "None identified" }}</td></tr>
+            <tr><th>AI-analyzed alerts</th><td>{{ inv.alert_count }}</td></tr>
+            <tr><th>First seen</th><td>{{ inv.first_seen }}</td></tr>
+            <tr><th>Last seen</th><td>{{ inv.last_seen }}</td></tr>
+        </table>
+    </div>
+
+    <!-- ===== Threat summary: what an analyst needs to monitor this threat ===== -->
+    <h2>Threat Summary</h2>
+
+    {% if inv.compromise %}
+    <div class="alert-box">
+        <strong>Possible account compromise.</strong>
+        Rule {{ inv.compromise._metadata.rule_id }} at {{ inv.compromise._metadata.timestamp[:19] | replace("T", " ") }}
+        shows a successful login after repeated failures from {{ inv.source_ip }}.
+        Treat the account as compromised until verified.
+    </div>
+    {% endif %}
+
+    <div class="summary-grid">
+        <div class="summary-item">
+            <p class="ai-label">Threat status</p>
+            <p><span class="tag status-{{ inv.threat_status | lower }}">{{ inv.threat_status }}</span></p>
+            <p class="muted">Last activity {{ inv.last_ago }}</p>
+        </div>
+        <div class="summary-item">
+            <p class="ai-label">Duration</p>
+            <p>{{ inv.duration }}</p>
+            <p class="muted">{{ inv.first_seen }} &rarr; {{ inv.last_seen }}</p>
+        </div>
+        <div class="summary-item">
+            <p class="ai-label">Risk trend</p>
+            <p>{{ inv.trend }}</p>
+            <p class="muted">Peak Wazuh level: {{ inv.peak_level }}</p>
+        </div>
+        <div class="summary-item">
+            <p class="ai-label">Attacker history</p>
+            {% if inv.history %}
+            <p>{{ inv.history.total_cases }} investigation{{ "s" if inv.history.total_cases != 1 }} from {{ inv.source_ip }}</p>
+            <p class="muted">
+                {{ inv.history.earlier_cases }} earlier · first seen {{ inv.history.first_seen_ever }}<br>
+                Targets: {{ inv.history.agents | join(", ") }}
+            </p>
+            {% else %}
+            <p>Local event</p><p class="muted">No source IP to track</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Attack progression: reached stages are highlighted -->
+    <p class="ai-label">Attack progression</p>
+    <div class="stages">
+        {% for s in stages_all %}
+        <span class="stage {% if s in inv.stages %}reached{% endif %}">{{ s }}</span>
+        {% endfor %}
+    </div>
+    <p class="muted">Highlighted stages were seen in this investigation (from MITRE ATT&amp;CK techniques and Wazuh rules).</p>
+
+    <!-- ===== AI analysis + assessment: one card for the lead alert ===== -->
+    <!-- One card, not one per alert: the lead alert (the compromise or most
+         serious one) is the whole story. Timeline + rule breakdown below still
+         show every individual alert. -->
+    <h2>AI Analysis &amp; Assessment</h2>
+
+    <div class="doc">
+        <div class="doc-header">
+            <p class="doc-kicker">AI Analysis Report (Gemini)</p>
+            <p class="doc-title">{{ ai.attack_type }}</p>
+            <p class="doc-meta">
+                {{ inv.agent }}{% if inv.source_ip != "unknown" %} · Source {{ inv.source_ip }}{% endif %}
+                {% if inv.alert_count > 1 %} · lead alert of {{ inv.alert_count }} analyzed by Gemini{% else %} · analyzed by Gemini{% endif %}
+            </p>
+        </div>
+
+        <section class="doc-section">
+            <!-- Detection + verdict facts (rolls in what the old "Detection to Action" row showed) -->
+            <table class="doc-facts">
+                <tr>
+                    <th>Detection</th><td>Rule {{ ai._metadata.rule_id }} · Level {{ ai._metadata.severity }}</td>
+                    <th>Time</th><td>{{ ai._metadata.timestamp[:19] | replace("T", " ") }}</td>
+                </tr>
+                <tr>
+                    <th>Verdict</th><td>{{ ai.verdict }}{% if ai.false_positive %} · likely false positive{% endif %}</td>
+                    <th>Risk</th><td><span class="badge {{ ai.risk_level | lower }}">{{ ai.risk_level }}</span></td>
+                </tr>
+                <tr>
+                    <th>Confidence</th><td>{{ (ai.confidence * 100) | round | int }}%</td>
+                    <th>MITRE ATT&amp;CK</th><td>{% for t in ai.mitre_techniques %}{{ t | mitre }}{% if not loop.last %}, {% endif %}{% else %}None identified{% endfor %}</td>
+                </tr>
+            </table>
+
+            <p><strong>Why this assessment.</strong> {{ ai.explanation }}</p>
+
+            <!-- Prefer Gemini's own evidence for the lead alert; fall back to the data-derived evidence -->
+            {% set ev = ai.evidence or evidence %}
+            {% if ev %}
+            <p><strong>Supporting evidence.</strong></p>
+            <ul>{% for e in ev %}<li>{{ e }}</li>{% endfor %}</ul>
+            {% endif %}
+
+            {% if ai.uncertainties %}
+            <p><strong>Uncertainties.</strong></p>
+            <ul>{% for u in ai.uncertainties %}<li>{{ u }}</li>{% endfor %}</ul>
+            {% endif %}
+
+            <p class="doc-callout"><strong>Recommended response.</strong> {{ ai.recommendation }}</p>
+        </section>
+    </div>
+
+    <!-- ===== Analyst checklist ===== -->
+    <h2>Analyst Checklist</h2>
+    <div class="box">
+        <p class="muted">The key next steps from the AI's lead-alert analysis.</p>
+        <ul class="checklist">
+            {% for step in inv.checklist %}
+            <li><label><input type="checkbox"> {{ step }}</label></li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <!-- ===== Rule breakdown ===== -->
+    <h2>Wazuh Rules in This Investigation</h2>
+    <table class="rules-table doc-table">
+        <tr><th>Rule</th><th>What it detected</th><th>Times</th><th>Max level</th><th>First seen</th><th>Last seen</th></tr>
+        {% for r in inv.rule_rows %}
+        <tr>
+            <td>{{ r.rule_id }}</td><td>{{ r.name }}</td><td>{{ r.count }}</td>
+            <td>{{ r.max_level }}</td><td>{{ r.first }}</td><td>{{ r.last }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+
+    <!-- ===== Attack timeline ===== -->
+    <h2>Timeline</h2>
+    <div class="box">
+        <ul class="timeline">
+            {% for a in inv.alerts %}
+            <li>
+                <span class="time">{{ a._metadata.timestamp[:19] | replace("T", " ") }}</span>
+                <span class="badge {{ a.risk_level | lower }}">{{ a.risk_level }}</span>
+                Rule {{ a._metadata.rule_id }}: {{ a._metadata.description or a.attack_type }}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <!-- ===== SOC report written by Qwen (local model via Ollama) ===== -->
+    <h2>SOC Incident Report</h2>
+    <div class="doc report">
+
+        <!-- Buttons: generate / regenerate / download -->
+        <div class="report-actions">
+            <button class="btn" id="generateReport"
+                    data-url="{{ url_for('create_report', inv_id=inv.id) }}">
+                {{ "Regenerate Report" if report else "Generate SOC Report" }}
+            </button>
+            {% if report %}
+            <a class="btn btn-secondary" href="{{ url_for('download_report', inv_id=inv.id) }}">Download Report (.md)</a>
+            {% endif %}
+            <span class="muted" id="reportStatus"></span>
+        </div>
+
+        {% if report %}
+        {% set r = report.sections %}
+        <p class="muted">
+            Generated {{ report.generated_at }} by {{ report.model }} in {{ report.seconds }} s.
+            AI-generated: verify before acting. Facts below (IPs, times, rules) come from the data, not the AI.
+        </p>
+
+        <div class="report-section">
+            <p class="ai-label">Executive summary</p>
+            <p>{{ r.executive_summary }}</p>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Attack narrative</p>
+            <p>{{ r.attack_narrative }}</p>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Key findings</p>
+            <ul>{% for x in r.key_findings %}<li>{{ x }}</li>{% endfor %}</ul>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Impact assessment</p>
+            <p>{{ r.impact_assessment }}</p>
+        </div>
+
+        <!-- Indicators come from the data, never from the model -->
+        <div class="report-section">
+            <p class="ai-label">Indicators (from data)</p>
+            <ul>
+                <li>Source IP: {{ inv.source_ip }}</li>
+                <li>Affected endpoint: {{ inv.agent }}</li>
+                <li>Wazuh rules: {{ inv.rules | join(", ") }}</li>
+                <li>MITRE ATT&amp;CK: {{ inv.mitre_labels | join(", ") if inv.mitre else "None identified" }}</li>
+            </ul>
+        </div>
+
+        <div class="report-section urgent">
+            <p class="ai-label">Containment steps (most urgent first)</p>
+            <ol>{% for x in r.containment_steps %}<li>{{ x }}</li>{% endfor %}</ol>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Investigation steps</p>
+            <ol>{% for x in r.investigation_steps %}<li>{{ x }}</li>{% endfor %}</ol>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Recommendations</p>
+            <ul>{% for x in r.recommendations %}<li>{{ x }}</li>{% endfor %}</ul>
+        </div>
+
+        <div class="report-section">
+            <p class="ai-label">Limitations</p>
+            <ul>{% for x in r.limitations %}<li>{{ x }}</li>{% endfor %}</ul>
+        </div>
+        {% else %}
+        <p class="muted">
+            No report yet. Qwen (running locally on your Mac) will turn this investigation into an
+            incident report: summary, attack narrative, impact, containment and investigation steps.
+            On a CPU this can take one to a few minutes.
+        </p>
+        {% endif %}
+    </div>
+
+    <script src="{{ url_for('static', filename='js/report.js') }}"></script>
+
+{% endblock %}

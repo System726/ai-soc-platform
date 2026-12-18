@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}AI SOC{% endblock %} · AI SOC Console</title>
+
+    <!-- Fonts: Space Grotesk (headings), Inter (body), IBM Plex Mono (data) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+
+    <!-- bump the ?v= number whenever the CSS changes, to beat the browser cache -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v='6') }}">
+</head>
+<body>
+
+    <!-- Top bar: shared by every page that extends base.html -->
+    <header class="topbar">
+        <div class="nav">
+            <a class="brand" href="{{ url_for('dashboard') }}">
+                <span class="logo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M12 2l8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5l8-3z" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                AI SOC Console
+            </a>
+            <!-- request.endpoint = name of the current page's function, used to highlight the tab -->
+            <a class="nav-btn {% if request.endpoint == 'dashboard' %}active{% endif %}"
+               href="{{ url_for('dashboard') }}">Active Queue</a>
+            <a class="nav-btn {% if request.endpoint == 'archive' %}active{% endif %}"
+               href="{{ url_for('archive') }}">Archive</a>
+        </div>
+        <div class="user">
+            <span class="live"><span class="dot"></span>Live</span>
+            Logged in as <strong>{{ analyst_id }}</strong>
+            <form method="POST" action="{{ url_for('logout') }}">
+                <button type="submit">Logout</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="content">
+        <!-- Each page puts its own content here -->
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Popups for new investigations appear here (top right) -->
+    <div id="popups"></div>
+    <script src="{{ url_for('static', filename='js/notifications.js') }}"></script>
+
+</body>
+</html>

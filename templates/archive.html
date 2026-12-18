@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Archive{% endblock %}
+
+{% block content %}
+
+    <style>
+        .queue-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: 0 0 auto; }
+        .queue-actions form { margin: 0; }
+        .queue-actions .btn { justify-content: center; }
+        @media (max-width: 540px) { .queue-actions { flex-direction: row; } }
+    </style>
+
+    <div class="page-head">
+        <h1>Archive</h1>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('dashboard') }}">&larr; Back to Active Queue</a>
+    </div>
+    <p class="muted">
+        Older <strong>High</strong> and <strong>Critical</strong> investigations (no activity in the last 24 hours),
+        plus any case you moved here by hand. Cases you archived can be restored to the active queue.
+    </p>
+
+    {% for inv in investigations %}
+    <div class="queue-item risk-{{ inv.risk | lower }}">
+        <div class="queue-main">
+            <div class="queue-title">
+                <span class="badge {{ inv.risk | lower }}">{{ inv.risk }}</span>
+                <strong>{{ inv.title }}</strong>
+                {% if inv.id in manual_ids %}<span class="tag">Archived by analyst</span>{% endif %}
+            </div>
+            <p class="queue-facts">
+                {{ inv.first_seen }} &rarr; {{ inv.last_seen }}
+                · {{ inv.alert_count }} AI-analyzed alert{{ "s" if inv.alert_count != 1 }}
+                · Agent: {{ inv.agent }}
+                {% if inv.source_ip != "unknown" %}· Source: {{ inv.source_ip }}{% endif %}
+                {% if inv.mitre %}· MITRE: {{ inv.mitre_labels | join(", ") }}{% endif %}
+            </p>
+            <p class="queue-status">Archived · {{ inv.status }}</p>
+        </div>
+        <div class="queue-actions">
+            <a class="btn" href="{{ url_for('investigation', inv_id=inv.id) }}">Review</a>
+            {% if inv.id in manual_ids %}
+            <form method="POST" action="{{ url_for('unarchive_investigation', inv_id=inv.id) }}">
+                <button class="btn btn-secondary" type="submit">Restore</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="empty"><p>The archive is empty.</p></div>
+    {% endfor %}
+
+{% endblock %}

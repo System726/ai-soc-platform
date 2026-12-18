@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Wazuh SOC Dashboard</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <header class="header">
+        <h1>Wazuh SOC Dashboard</h1>
+        <p>AI-Assisted Security Operations Center</p>
+    </header>
+
+    <main class="dashboard">
+
+        <section class="cards">
+
+            <div class="card">
+                <h3>Total Alerts</h3>
+                <div class="number">128</div>
+            </div>
+
+            <div class="card">
+                <h3>High Risk</h3>
+                <div class="number">12</div>
+            </div>
+
+            <div class="card">
+                <h3>Investigations</h3>
+                <div class="number">7</div>
+            </div>
+
+            <div class="card">
+                <h3>False Positives</h3>
+                <div class="number">9</div>
+            </div>
+
+        </section>
+
+
+        <section class="alerts">
+
+            <h2>Recent Security Alerts</h2>
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Rule</th>
+                        <th>Severity</th>
+                        <th>Agent</th>
+                        <th>Source IP</th>
+                        <th>Attack Type</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    <tr>
+                        <td>11:54</td>
+                        <td>5763</td>
+                        <td>High</td>
+                        <td>paddy_endpoint</td>
+                        <td>192.168.56.4</td>
+                        <td>SSH Brute Force</td>
+                    </tr>
+
+                    <tr>
+                        <td>11:42</td>
+                        <td>2502</td>
+                        <td>High</td>
+                        <td>paddy_endpoint</td>
+                        <td>192.168.56.4</td>
+                        <td>Authentication Failure</td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </section>
+
+    </main>
+
+</body>
+
+</html>

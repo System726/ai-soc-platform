@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+
+{% block title %}Investigation Queue{% endblock %}
+
+{% block content %}
+
+    <!-- Small styles for the per-item action buttons -->
+    <style>
+        .queue-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: 0 0 auto; }
+        .queue-actions form { margin: 0; }
+        .queue-actions .btn { justify-content: center; }
+        @media (max-width: 540px) { .queue-actions { flex-direction: row; } }
+    </style>
+
+    <!-- Counts that don't depend on the overview dict: computed straight from the list -->
+    {% set ongoing = investigations | selectattr('threat_status', 'equalto', 'Ongoing') | list | length %}
+    {% set compromised = investigations | selectattr('compromise') | list | length %}
+
+    <!-- ===== Overview header ===== -->
+    <div class="page-head">
+        <div>
+            <h1>Investigation Overview</h1>
+            <p class="muted">
+                Last 24 hours · {{ overview.alerts }} AI-analyzed alert{{ "s" if overview.alerts != 1 }}
+                grouped into {{ overview.active }} investigation{{ "s" if overview.active != 1 }}.
+            </p>
+        </div>
+        {% if archive_count %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('archive') }}">View Archive ({{ archive_count }})</a>
+        {% endif %}
+    </div>
+
+    <!-- ===== KPI strip ===== -->
+    <div class="cards">
+        <div class="card">
+            <p class="card-label">Active</p>
+            <p class="card-number">{{ overview.active }}</p>
+            <p class="card-ctx">in last 24h</p>
+        </div>
+        <div class="card alert">
+            <span class="card-edge"></span>
+            <p class="card-label">Ongoing now</p>
+            <p class="card-number red">{{ ongoing }}</p>
+            <p class="card-ctx">activity &lt; 15 min</p>
+        </div>
+        <div class="card alert">
+            <span class="card-edge"></span>
+            <p class="card-label">Compromise</p>
+            <p class="card-number red">{{ compromised }}</p>
+            <p class="card-ctx">possible access</p>
+        </div>
+        <div class="card">
+            <p class="card-label">Need attention</p>
+            <p class="card-number orange">{{ overview.needs_attention }}</p>
+            <p class="card-ctx">High + Critical</p>
+        </div>
+        <div class="card">
+            <p class="card-label">To review</p>
+            <p class="card-number yellow">{{ overview.to_review }}</p>
+            <p class="card-ctx">Medium risk</p>
+        </div>
+        <div class="card">
+            <p class="card-label">Likely benign</p>
+            <p class="card-number green">{{ overview.likely_benign }}</p>
+            <p class="card-ctx">Low risk</p>
+        </div>
+    </div>
+
+    <!-- Risk mix bar (built client-side from the queue below) -->
+    <div class="riskbar" id="riskbar"></div>
+
+    <!-- ===== Investigation queue ===== -->
+    <div class="q-head">
+        <h2>Investigation Queue</h2>
+        <div class="q-controls">
+            <div class="chips" id="chips">
+                <button type="button" class="chip on" data-f="all">All <span class="cnt">{{ investigations | length }}</span></button>
+                <button type="button" class="chip" data-f="critical">Critical</button>
+                <button type="button" class="chip" data-f="high">High</button>
+                <button type="button" class="chip" data-f="medium">Medium</button>
+                <button type="button" class="chip" data-f="low">Low</button>
+            </div>
+            <label class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                <input id="search" placeholder="Search title, IP, agent…" autocomplete="off">
+            </label>
+        </div>
+    </div>
+    <p class="muted queue-note">Ongoing threats first, then most serious. Each item groups related alerts into one case.
+        Older investigations leave this queue after 24 hours.</p>
+
+    <div class="queue" id="queue">
+    {% for inv in investigations %}
+        <div class="queue-item risk-{{ inv.risk | lower }}"
+             data-risk="{{ inv.risk | lower }}"
+             data-text="{{ (inv.title ~ ' ' ~ inv.agent ~ ' ' ~ inv.source_ip) | lower }}">
+            <div class="queue-main">
+                <div class="queue-title">
+                    <span class="badge {{ inv.risk | lower }}">{{ inv.risk }}</span>
+                    <strong>{{ inv.title }}</strong>
+                </div>
+                <!-- Monitoring tags: the most important facts at a glance -->
+                <div class="tags">
+                    <span class="tag status-{{ inv.threat_status | lower }}">{{ inv.threat_status }} · {{ inv.last_ago }}</span>
+                    {% if inv.compromise %}<span class="tag tag-danger">Possible compromise</span>{% endif %}
+                    {% if inv.history and inv.history.repeat %}<span class="tag tag-warn">Repeat attacker</span>{% endif %}
+                    <span class="tag">Stage: {{ inv.stage }}</span>
+                    <span class="tag">Trend: {{ inv.trend }}</span>
+                </div>
+                <p class="queue-facts">
+                    {{ inv.alert_count }} AI-analyzed alert{{ "s" if inv.alert_count != 1 }}
+                    · Agent: {{ inv.agent }}
+                    {% if inv.source_ip != "unknown" %}· Source: {{ inv.source_ip }}{% endif %}
+                    {% if inv.mitre %}· MITRE: {{ inv.mitre_labels | join(", ") }}{% endif %}
+                    · AI confidence: {{ (inv.confidence * 100) | round | int }}%
+                    · Last activity: {{ inv.last_seen }}
+                </p>
+                <p class="queue-status">{{ inv.status }}</p>
+            </div>
+            <div class="queue-actions">
+                <a class="btn" href="{{ url_for('investigation', inv_id=inv.id) }}">
+                    {{ "Review" if inv.status == "Likely benign" else "Investigate" }}
+                </a>
+                <form method="POST" action="{{ url_for('archive_investigation', inv_id=inv.id) }}">
+                    <button class="btn btn-secondary" type="submit">Archive</button>
+                </form>
+            </div>
+        </div>
+    {% else %}
+        <div class="empty">
+            <p>No new activity in the last 24 hours.</p>
+            {% if archive_count %}
+            <a class="btn btn-secondary" href="{{ url_for('archive') }}">Open Archive ({{ archive_count }} older High/Critical)</a>
+            {% endif %}
+        </div>
+    {% endfor %}
+    </div>
+
+    <!-- No match message for the client-side filter -->
+    <div class="empty" id="noMatch" style="display:none"><p>No investigations match this filter.</p></div>
+
+    <!-- ===== Queue interactivity: filter chips, search, risk bar ===== -->
+    <script>
+    (function () {
+        var items = [].slice.call(document.querySelectorAll('.queue-item'));
+        var chips = document.getElementById('chips');
+        var search = document.getElementById('search');
+        var noMatch = document.getElementById('noMatch');
+        var active = 'all', term = '';
+
+        // Count how many items fall in each risk bucket
+        var labels = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+        var counts = { critical: 0, high: 0, medium: 0, low: 0 };
+        items.forEach(function (el) {
+            var r = el.getAttribute('data-risk');
+            if (counts[r] != null) counts[r]++;
+        });
+        // Fill the per-risk chip counts
+        [].forEach.call(chips.querySelectorAll('.chip'), function (c) {
+            var f = c.getAttribute('data-f');
+            if (f !== 'all') c.innerHTML = labels[f] + ' <span class="cnt">' + (counts[f] || 0) + '</span>';
+        });
+
+        function apply() {
+            var shown = 0;
+            items.forEach(function (el) {
+                var okRisk = active === 'all' || el.getAttribute('data-risk') === active;
+                var okText = !term || (el.getAttribute('data-text') || '').indexOf(term) > -1;
+                var show = okRisk && okText;
+                // Hide via style.display so it works regardless of CSS rules
+                el.style.display = show ? '' : 'none';
+                if (show) shown++;
+            });
+            if (noMatch) noMatch.style.display = (shown === 0 && items.length > 0) ? '' : 'none';
+        }
+
+        chips.addEventListener('click', function (e) {
+            var b = e.target.closest('.chip');
+            if (!b) return;
+            active = b.getAttribute('data-f');
+            [].forEach.call(chips.children, function (c) { c.classList.toggle('on', c === b); });
+            apply();
+        });
+        if (search) search.addEventListener('input', function (e) { term = e.target.value.toLowerCase(); apply(); });
+
+        // Risk distribution bar
+        var rb = document.getElementById('riskbar');
+        if (rb) {
+            var order = ['critical', 'high', 'medium', 'low'];
+            var total = items.length || 1;
+            var seg = '', leg = '';
+            order.forEach(function (k) {
+                var n = counts[k] || 0;
+                if (n) seg += '<span class="seg s-' + k + '" style="width:' + (n / total * 100) + '%"></span>';
+                leg += '<span class="lg"><i class="sw s-' + k + '"></i>' + labels[k] + ' <b>' + n + '</b></span>';
+            });
+            rb.innerHTML = '<div class="riskbar-track">' + seg + '</div><div class="riskbar-legend">' + leg + '</div>';
+        }
+    })();
+    </script>
+
+{% endblock %}
